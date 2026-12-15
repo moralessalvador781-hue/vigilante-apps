@@ -1,0 +1,41 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vigilante de Apps</title><link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#0b3d2e">
+<style>body{font-family:system-ui,sans-serif;margin:0;background:#f4f7f5;color:#122}header{background:#0b3d2e;color:#fff;padding:18px}h1{margin:0;font-size:24px}main{max-width:900px;margin:auto;padding:14px}.card{background:#fff;border-radius:14px;padding:14px;margin:10px 0;box-shadow:0 1px 5px #0002}.row{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}.big{font-size:28px;font-weight:800}button{background:#0b7a4b;color:#fff;border:0;border-radius:10px;padding:10px 14px;font-size:16px}button.ghost{background:#e7efea;color:#122}input{padding:10px;border:1px solid #bbb;border-radius:10px;font-size:16px;width:100%;box-sizing:border-box;margin:5px 0}.muted{color:#567;font-size:14px}.up{color:#078647}.down{color:#c00}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}</style></head>
+<body><header><h1>👁️ Vigilante de Apps</h1><div>Cuida sus apps día y noche. Gratis. Fundador: acceso total de por vida.</div></header>
+<main>
+<div class="grid" id="resumen"></div>
+<div class="card"><div class="row"><b>📊 Informe semanal</b><button onclick="cargar()">Actualizar</button></div><div id="semanal" class="muted">Cargando…</div></div>
+<h2>Sus apps</h2><div id="apps"></div>
+<div class="card"><b>🔑 Fundador</b><div id="fundador"></div></div>
+<div class="card"><b>🚨 Alertas recientes</b><div id="alertas" class="muted"></div></div>
+<div class="card"><b>🛠️ Incidentes</b><div id="incidentes" class="muted"></div></div>
+<p class="muted">Se revisa cada <span id="intervalo">5</span> minutos. Alerta cuando una app se cae 2 veces seguidas y cuando vuelve. Informe semanal los lunes.</p>
+</main>
+<script>
+let token=localStorage.getItem('vigilante_token')||'';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(p,m='GET',b){const r=await fetch(p,{method:m,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:b?JSON.stringify(b):undefined});const d=await r.json();if(!r.ok)throw new Error(d.error||'Error');return d}
+async function cargar(){const s=await api('/api/state');document.getElementById('intervalo').textContent=s.intervalMinutes;
+const up=s.monitors.filter(m=>m.status==='up').length,down=s.monitors.filter(m=>m.status==='down').length;
+document.getElementById('resumen').innerHTML=[['🟢 Funcionando',up],['🔴 Caídas',down],['📱 Apps vigiladas',s.monitors.length],['📊 Activo 7 días',(s.weekly.generalUptime??'—')+'%']].map(x=>`<div class="card"><div class="muted">${x[0]}</div><div class="big">${x[1]}</div></div>`).join('');
+document.getElementById('semanal').innerHTML=`Activo general: <b>${s.weekly.generalUptime??'—'}%</b> · Incidentes: <b>${s.weekly.totalIncidents}</b> · Tiempo caído: <b>${s.weekly.totalDownMinutes} minutos</b>`;
+document.getElementById('apps').innerHTML=s.monitors.map(m=>`<div class="card"><div class="row"><b>${m.status==='up'?'🟢':m.status==='down'?'🔴':'🟡'} ${esc(m.name)}</b><span class="${m.status}"><b>${m.paused?'Pausada':m.status==='up'?'Funcionando':m.status==='down'?'CAÍDA':'Revisando'}</b></span></div>
+<div class="muted">${esc(m.url)}<br>Última revisión: ${m.lastCheck?new Date(m.lastCheck).toLocaleString('es-MX'):'—'} · Respuesta: ${m.lastMs??'—'} ms · Código: ${m.lastCode||'—'}<br>Activo 24 h: ${m.uptime24h??'—'}% · 7 días: ${m.uptime7d??'—'}% · 30 días: ${m.uptime30d??'—'}%</div>
+${token?`<div class="row"><button class="ghost" onclick="pausar('${m.id}')">${m.paused?'Reanudar':'Pausar'}</button><button class="ghost" onclick="quitar('${m.id}')">Quitar</button></div>`:''}</div>`).join('');
+document.getElementById('alertas').innerHTML=s.alerts.length?s.alerts.map(a=>`<p>${esc(a.title)}<br><small>${new Date(a.at).toLocaleString('es-MX')}</small></p>`).join(''):'Sin alertas.';
+const names=Object.fromEntries(s.monitors.map(m=>[m.id,m.name]));
+document.getElementById('incidentes').innerHTML=s.incidents.length?s.incidents.map(i=>`<p>${esc(names[i.monitorId]||'App')}: ${new Date(i.startedAt).toLocaleString('es-MX')} → ${i.endedAt?new Date(i.endedAt).toLocaleString('es-MX'):'sigue caída'}</p>`).join(''):'Sin incidentes.';
+document.getElementById('fundador').innerHTML=token?`<p class="up"><b>Fundador dentro. Acceso total, gratis de por vida.</b></p>
+<input id="n" placeholder="Nombre de la app"><input id="u" placeholder="https://su-app.onrender.com/"><button onclick="agregar()">Agregar app a vigilar</button>
+<button class="ghost" onclick="revisar()">Revisar todas ahora</button> <button class="ghost" onclick="salir()">Salir</button>`
+:`<p class="muted">${s.founderSetup?'Entre con su PIN de fundador.':'Primera vez: cree su PIN de fundador. Queda dueño total, gratis de por vida.'}</p><input id="pin" type="password" inputmode="numeric" placeholder="PIN"><button onclick="entrar(${s.founderSetup})">${s.founderSetup?'Entrar':'Crear mi PIN de fundador'}</button>`;
+}
+async function entrar(ya){try{const d=await api(ya?'/api/founder/login':'/api/founder/setup','POST',{pin:document.getElementById('pin').value});token=d.token;localStorage.setItem('vigilante_token',token);cargar()}catch(e){alert(e.message)}}
+function salir(){token='';localStorage.removeItem('vigilante_token');cargar()}
+async function agregar(){try{await api('/api/admin/add','POST',{name:document.getElementById('n').value,url:document.getElementById('u').value});setTimeout(cargar,1500)}catch(e){alert(e.message)}}
+async function quitar(id){if(confirm('¿Quitar esta app del vigilante?')){await api('/api/admin/remove','POST',{id});cargar()}}
+async function pausar(id){await api('/api/admin/pause','POST',{id});cargar()}
+async function revisar(){await api('/api/admin/check-now','POST',{});cargar()}
+cargar();setInterval(cargar,60000);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+</script></body></html>

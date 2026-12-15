@@ -1,0 +1,1 @@
+{"dependencies":{"pg":"^8.13.0"},"description":"Vigilante de Apps — monitoreo gratis tipo UptimeRobot para Salvador, fundador total","engines":{"node":">=20"},"name":"vigilante-apps","private":true,"scripts":{"start":"node server/index.js","test":"node scripts/test.mjs"},"type":"module","version":"1.0.0"}

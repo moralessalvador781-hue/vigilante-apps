@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: vigilante-apps
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: FOUNDER_PIN
+        sync: false
+      - key: ALERT_EMAIL
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: ALERT_FROM_EMAIL
+        sync: false
+      - key: ALERT_WEBHOOK_URL
+        sync: false
+      - key: CHECK_INTERVAL_MINUTES
+        value: "5"

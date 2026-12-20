@@ -67,13 +67,19 @@
     background:
       radial-gradient(120% 90% at 50% 0%, #5a3a1c 0%, var(--stage1) 46%, var(--stage2) 100%);
     box-shadow:var(--shadow);
+    perspective:950px; perspective-origin:50% 42%;
+    cursor:grab; touch-action:pan-y; user-select:none; -webkit-user-select:none;
+    outline:none;
   }
-  .stage::before{ /* spotlight */
+  .stage:focus-visible{box-shadow:var(--shadow), 0 0 0 3px var(--gold)}
+  .stage.dragging{cursor:grabbing}
+  .stage::before{ /* spotlight, follows the 3D turn */
     content:""; position:absolute; inset:0;
-    background:radial-gradient(52% 62% at 50% 58%, rgba(255,190,90,.30), rgba(255,190,90,0) 70%);
+    background:radial-gradient(52% 62% at var(--spotx,50%) 58%, rgba(255,190,90,.30), rgba(255,190,90,0) 70%);
   }
+  .rig{position:absolute; inset:0; transform-style:preserve-3d; will-change:transform}
   .board{
-    position:absolute; left:50%; bottom:16px; transform:translateX(-50%);
+    position:absolute; left:50%; bottom:16px; transform:translateX(-50%) translateZ(-26px);
     width:min(86%,380px); height:52px; border-radius:50%;
     background:radial-gradient(50% 50% at 50% 42%, #7a5230, #4c2f16 72%, #33200f);
     box-shadow:0 16px 26px rgba(0,0,0,.55), inset 0 2px 3px rgba(255,220,170,.35);
@@ -86,11 +92,23 @@
   .hint b{color:#ffb02e}
   .layer{
     position:absolute; left:50%; bottom:34px; z-index:10;
-    transform:translateX(-50%) rotate(var(--rot,0deg)) scaleY(var(--sy,1));
+    transform:translateX(calc(-50% + var(--px,0px))) translateZ(var(--z,0px)) rotate(var(--rot,0deg)) scaleY(var(--sy,1));
     transform-origin:50% 100%;
     visibility:hidden; pointer-events:none; will-change:transform;
-    filter:drop-shadow(0 7px 9px rgba(0,0,0,.42));
+    filter:drop-shadow(0 7px 9px rgba(0,0,0,.42)) brightness(var(--bright,1));
   }
+  .dragpill{
+    position:absolute; left:12px; bottom:12px; z-index:31; pointer-events:none;
+    background:rgba(20,10,3,.62); color:#ffe3b3; font-size:12.5px; font-weight:800;
+    padding:7px 11px; border-radius:99px; backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+  }
+  .spinbtn{
+    position:absolute; right:12px; bottom:12px; z-index:32;
+    background:rgba(20,10,3,.62); color:#ffe3b3; font-size:12.5px; font-weight:800;
+    padding:7px 12px; border-radius:99px; border:1.5px solid rgba(255,227,179,.45);
+    backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); min-height:34px;
+  }
+  .spinbtn[aria-pressed="true"]{background:var(--gold); color:#3a2200; border-color:var(--gold)}
   .layer.on{visibility:visible}
   .layer img{display:block; width:100%; height:auto}
 
@@ -195,7 +213,7 @@
     <div>
       <p class="kicker">Menú interactivo</p>
       <h1>Arma tu<br>hamburguesa</h1>
-      <p class="sub">Toca cada ingrediente y míralo caer en su lugar, paso a paso.</p>
+      <p class="sub">Toca cada ingrediente, míralo caer en su lugar y arrastra la hamburguesa para verla en 3D.</p>
     </div>
     <div class="countbox" aria-live="polite">
       <div class="totallbl">Total</div>
@@ -208,10 +226,15 @@
 
   <div class="layout">
     <div class="stagecol">
-      <div class="stage" id="stage">
+      <div class="stage" id="stage" tabindex="0" role="application"
+           aria-label="Hamburguesa en 3D. Arrastra o usa las flechas del teclado para girarla.">
         <div class="hint" id="hint">Empieza tocando el <b>pan base</b> 👇</div>
-        <div class="board"></div>
-        <!-- layers injected by JS, in stacking order -->
+        <div class="rig" id="rig">
+          <div class="board"></div>
+          <!-- layers injected by JS, in stacking order -->
+        </div>
+        <div class="dragpill" aria-hidden="true">Arrastra para girar en 3D</div>
+        <button class="spinbtn" id="btnSpin" type="button" aria-pressed="false">⟳ Girar</button>
       </div>
       <div class="stagebtns">
         <button class="full" id="btnFull" type="button">🍔 Armarla completa</button>
@@ -264,6 +287,7 @@
   ];
 
   var stage = document.getElementById("stage");
+  var rig   = document.getElementById("rig");
   var grid  = document.getElementById("grid");
   var hint  = document.getElementById("hint");
   var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -279,12 +303,14 @@
     d.style.zIndex = 10 + i;
     d.style.setProperty("--sy", ing.sy);
     d.style.setProperty("--rot", ing.rot + "deg");
+    ing._z = i * 3; ing._px = 0;
+    d.style.setProperty("--z", ing._z + "px");
     var img = document.createElement("img");
     img.src = "assets/" + ing.id + ".png";
     img.alt = ing.name;
     img.draggable = false;
     d.appendChild(img);
-    stage.appendChild(d);
+    rig.appendChild(d);
     layers[ing.id] = d;
 
     /* ingredient button with real photo thumbnail */
@@ -311,7 +337,8 @@
   }
 
   function baseT(ing, x, y, rot, sy){
-    return "translate(calc(-50% + " + x.toFixed(1) + "px)," + y.toFixed(1) + "px)" +
+    return "translate(calc(-50% + " + (x + (ing._px || 0)).toFixed(1) + "px)," + y.toFixed(1) + "px)" +
+           " translateZ(" + (ing._z || 0) + "px)" +
            " rotate(" + rot.toFixed(2) + "deg) scaleY(" + sy.toFixed(3) + ")";
   }
   function restT(ing){ return baseT(ing, 0, 0, ing.rot, ing.sy); }
@@ -558,6 +585,103 @@
       }
     });
   });
+
+  /* ---------- 3D: drag to turn the burger ---------- */
+  var rotY = 0, rotX = 3, tRotY = 0, tRotX = 3, velY = 0, velX = 0;
+  var mode = reduced ? "manual" : "idle"; /* idle sway -> manual drag / spin */
+  var dragging = false, lastPX = 0, lastPY = 0, rafId = null;
+  var btnSpin = document.getElementById("btnSpin");
+
+  function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+
+  function apply3D(){
+    rig.style.transform = "rotateX(" + rotX.toFixed(2) + "deg) rotateY(" + rotY.toFixed(2) + "deg)";
+    stage.style.setProperty("--spotx", (50 - rotY * .55).toFixed(1) + "%");
+    var s = Math.sin(rotY * Math.PI / 180);
+    ING.forEach(function(ing, i){
+      /* upper layers swing a touch further than the base: real parallax */
+      ing._px = s * (i - 4.5) * 2.1;
+      var el = layers[ing.id];
+      el.style.setProperty("--px", ing._px.toFixed(1) + "px");
+      el.style.setProperty("--bright", (1 - Math.abs(s) * .09).toFixed(3));
+    });
+  }
+
+  function frame(ts){
+    rafId = null;
+    if (mode === "idle"){
+      tRotY = Math.sin(ts / 1700) * 10;
+      tRotX = 4 + Math.sin(ts / 2300) * 2.5;
+    } else if (mode === "spin"){
+      tRotY = Math.sin(ts / 950) * 27;
+      tRotX = 7 + Math.sin(ts / 1400) * 4;
+    } else if (!dragging && (Math.abs(velY) > .02 || Math.abs(velX) > .02)){
+      tRotY += velY; tRotX += velX;
+      if (tRotY < -34 || tRotY > 34){ tRotY = clamp(tRotY, -34, 34); velY *= -.35; }
+      if (tRotX < -8 || tRotX > 18){ tRotX = clamp(tRotX, -8, 18); velX *= -.35; }
+      velY *= .94; velX *= .94;
+    }
+    var k = dragging ? .38 : .09;
+    rotY += (tRotY - rotY) * k;
+    rotX += (tRotX - rotX) * k;
+    apply3D();
+    if (mode !== "manual" || dragging ||
+        Math.abs(tRotY - rotY) > .02 || Math.abs(tRotX - rotX) > .02 ||
+        Math.abs(velY) > .02 || Math.abs(velX) > .02){
+      rafId = requestAnimationFrame(frame);
+    }
+  }
+  function kick(){ if (rafId === null) rafId = requestAnimationFrame(frame); }
+
+  function goManual(){
+    mode = "manual";
+    btnSpin.setAttribute("aria-pressed", "false");
+  }
+
+  stage.addEventListener("pointerdown", function(e){
+    if (e.target.closest("button")) return;
+    dragging = true; goManual(); velY = 0; velX = 0;
+    lastPX = e.clientX; lastPY = e.clientY;
+    stage.classList.add("dragging");
+    try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+    kick();
+  });
+  stage.addEventListener("pointermove", function(e){
+    if (!dragging) return;
+    var dx = e.clientX - lastPX, dy = e.clientY - lastPY;
+    lastPX = e.clientX; lastPY = e.clientY;
+    tRotY = clamp(tRotY + dx * .32, -34, 34);
+    tRotX = clamp(tRotX + dy * .16, -8, 18);
+    velY = velY * .55 + dx * .15;
+    velX = velX * .55 + dy * .07;
+    kick();
+  });
+  function endDrag(){
+    if (!dragging) return;
+    dragging = false;
+    stage.classList.remove("dragging");
+    kick();
+  }
+  stage.addEventListener("pointerup", endDrag);
+  stage.addEventListener("pointercancel", endDrag);
+  stage.addEventListener("dblclick", function(){
+    goManual(); tRotY = 0; tRotX = 3; velY = 0; velX = 0; kick();
+  });
+  stage.addEventListener("keydown", function(e){
+    var used = true;
+    if (e.key === "ArrowLeft")  tRotY = clamp(tRotY - 7, -34, 34);
+    else if (e.key === "ArrowRight") tRotY = clamp(tRotY + 7, -34, 34);
+    else if (e.key === "ArrowUp")    tRotX = clamp(tRotX + 4, -8, 18);
+    else if (e.key === "ArrowDown")  tRotX = clamp(tRotX - 4, -8, 18);
+    else used = false;
+    if (used){ e.preventDefault(); goManual(); velY = 0; velX = 0; kick(); }
+  });
+  btnSpin.addEventListener("click", function(){
+    if (mode === "spin"){ goManual(); tRotY = 0; tRotX = 3; }
+    else { mode = "spin"; btnSpin.setAttribute("aria-pressed", "true"); }
+    velY = 0; velX = 0; kick();
+  });
+  apply3D(); kick();
 
   render();
   setTimeout(function(){
